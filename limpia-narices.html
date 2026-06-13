@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Limpia Narices</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    width:100%; height:100%;
+    overflow:hidden;
+    background: linear-gradient(180deg,#5ec8e8 0%,#8fdcf2 60%,#bff0ff 100%);
+    font-family: 'Trebuchet MS', Arial, sans-serif;
+    touch-action:none;
+    user-select:none;
+  }
+  #game {
+    position:relative;
+    width:100vw; height:100vh;
+    overflow:hidden;
+    cursor:none;
+  }
+  #hud {
+    position:absolute; top:0; left:0; width:100%;
+    display:flex; justify-content:space-between; align-items:center;
+    padding:14px 18px;
+    z-index:10;
+    pointer-events:none;
+  }
+  .pill {
+    background:rgba(255,255,255,0.55);
+    border:2px solid rgba(255,255,255,0.8);
+    border-radius:30px;
+    padding:8px 18px;
+    font-weight:bold;
+    font-size:18px;
+    color:#234;
+    backdrop-filter: blur(4px);
+    box-shadow:0 2px 6px rgba(0,0,0,0.08);
+  }
+  .nose {
+    position:absolute;
+    width:80px; height:100px;
+    pointer-events:none;
+    will-change: transform;
+    filter: drop-shadow(0 4px 4px rgba(0,0,0,0.15));
+  }
+  #cursor {
+    position:absolute;
+    width:90px; height:90px;
+    transform: translate(-50%,-50%);
+    pointer-events:none;
+    z-index:5;
+    will-change: transform;
+    filter: drop-shadow(0 4px 4px rgba(0,0,0,0.2));
+  }
+  /* overlay screens */
+  .overlay {
+    position:absolute; inset:0;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    background: rgba(20,40,60,0.55);
+    backdrop-filter: blur(3px);
+    z-index:20;
+    text-align:center;
+    padding:20px;
+  }
+  .overlay.hidden { display:none; }
+  .overlay h1 {
+    font-size: 46px;
+    color:#fff;
+    text-shadow:0 3px 6px rgba(0,0,0,0.3);
+    margin-bottom:8px;
+  }
+  .overlay .score {
+    font-size:24px;
+    color:#fff;
+    margin-bottom:4px;
+    font-weight:bold;
+  }
+  .overlay .best {
+    font-size:16px;
+    color:#e0f7ff;
+    margin-bottom:24px;
+  }
+  .btn {
+    background:#ffb84d;
+    border:none;
+    color:#3a2a00;
+    font-size:22px;
+    font-weight:bold;
+    padding:14px 40px;
+    border-radius:40px;
+    box-shadow:0 4px 10px rgba(0,0,0,0.25);
+    cursor:pointer;
+    transition: transform 0.1s ease, background 0.15s ease;
+  }
+  .btn:active { transform: scale(0.95); background:#ffa726; }
+  .small {
+    font-size:14px;
+    color:#dff5ff;
+    margin-top:16px;
+    max-width:280px;
+  }
+</style>
+</head>
+<body>
+<div id="game">
+  <div id="hud">
+    <div class="pill">⏱ <span id="timer">0.0</span>s</div>
+    <div class="pill">🏆 <span id="best">0.0</span>s</div>
+  </div>
+
+  <!-- moving cursor (toilet paper) -->
+  <svg id="cursor" viewBox="0 0 634 622" xmlns="http://www.w3.org/2000/svg">
+    <polygon points="178,107 568,107 568,481 178,481 38,508 38,158" fill="#fff" stroke="#1a1a2e" stroke-width="14" stroke-linejoin="round"/>
+    <ellipse cx="373" cy="107" rx="195" ry="35" fill="#fff" stroke="#1a1a2e" stroke-width="14"/>
+    <ellipse cx="373" cy="107" rx="58" ry="20" fill="#bff0ff" stroke="#1a1a2e" stroke-width="10"/>
+    <line x1="373" y1="160" x2="373" y2="470" stroke="#1a1a2e" stroke-width="10" stroke-dasharray="22 18"/>
+  </svg>
+
+  <!-- start screen -->
+  <div id="start" class="overlay">
+    <h1>👃 Limpia Narices</h1>
+    <div class="small">Mueve tu papel higiénico para tocar las narices que caen antes de que lleguen al suelo. ¡Cada nariz limpiada hace que la siguiente caiga más rápido!</div>
+    <br>
+    <div class="best" id="bestStart">Mejor tiempo: 0.0s</div>
+    <button class="btn" id="startBtn">Jugar</button>
+  </div>
+
+  <!-- game over screen -->
+  <div id="gameover" class="overlay hidden">
+    <h1>💀 Has muerto</h1>
+    <div class="score">Aguantaste <span id="finalScore">0.0</span>s</div>
+    <div class="best" id="bestEnd">Mejor tiempo: 0.0s</div>
+    <button class="btn" id="retryBtn">Repetir</button>
+  </div>
+</div>
+
+<script>
+(function(){
+  const game = document.getElementById('game');
+  const cursor = document.getElementById('cursor');
+  const timerEl = document.getElementById('timer');
+  const bestEl = document.getElementById('best');
+  const startScreen = document.getElementById('start');
+  const gameoverScreen = document.getElementById('gameover');
+  const startBtn = document.getElementById('startBtn');
+  const retryBtn = document.getElementById('retryBtn');
+  const finalScoreEl = document.getElementById('finalScore');
+  const bestStartEl = document.getElementById('bestStart');
+  const bestEndEl = document.getElementById('bestEnd');
+
+  const STORAGE_KEY = 'limpiaNarices_bestScore';
+
+  let bestScore = parseFloat(localStorage.getItem(STORAGE_KEY)) || 0;
+  bestEl.textContent = bestScore.toFixed(1);
+  bestStartEl.textContent = 'Mejor tiempo: ' + bestScore.toFixed(1) + 's';
+
+  let running = false;
+  let startTime = 0;
+  let elapsed = 0;
+  let rafId = null;
+
+  // current falling nose
+  let nose = null;
+  let fallSpeed = 0; // px per second
+  const BASE_SPEED = 90;       // initial speed
+  const SPEED_INCREMENT = 18;   // increase per nose cleaned
+  const MAX_SPEED = 600;
+
+  let cursorX = window.innerWidth / 2;
+  let cursorY = window.innerHeight / 2;
+
+  const NOSE_SVG_HTML = `<svg viewBox="0 0 634 805" xmlns="http://www.w3.org/2000/svg" width="100%" height="100%">
+    <path d="M317 60 C 250 60, 215 130, 205 230 C 198 300, 150 380, 100 470 C 60 540, 50 620, 90 680 C 140 750, 230 770, 317 770 C 404 770, 494 750, 544 680 C 584 620, 574 540, 534 470 C 484 380, 436 300, 429 230 C 419 130, 384 60, 317 60 Z" fill="#f7c9a8" stroke="#5a2a14" stroke-width="22"/>
+    <path d="M317 60 C 360 60, 395 100, 410 170 C 430 260, 470 360, 520 460 C 555 530, 560 600, 530 660" fill="#f0a98a" stroke="none" opacity="0.7"/>
+    <ellipse cx="255" cy="230" rx="45" ry="120" fill="#fbe2cc" opacity="0.85" transform="rotate(-12 255 230)"/>
+    <ellipse cx="480" cy="600" rx="55" ry="45" fill="#fbe2cc" opacity="0.85"/>
+    <ellipse cx="195" cy="715" rx="60" ry="35" fill="#5a2a14"/>
+    <ellipse cx="440" cy="715" rx="60" ry="35" fill="#5a2a14"/>
+  </svg>`;
+
+  function spawnNose(){
+    const el = document.createElement('div');
+    el.className = 'nose';
+    el.innerHTML = NOSE_SVG_HTML;
+    const margin = 50;
+    const x = margin + Math.random() * (window.innerWidth - 80 - margin*2);
+    el.style.left = x + 'px';
+    el.style.top = '-110px';
+    game.appendChild(el);
+    nose = { el: el, x: x, y: -110 };
+  }
+
+  function resetNoseSpeed(){
+    fallSpeed = BASE_SPEED;
+  }
+
+  function increaseSpeed(){
+    fallSpeed = Math.min(MAX_SPEED, fallSpeed + SPEED_INCREMENT);
+  }
+
+  function updateCursor(){
+    cursor.style.left = cursorX + 'px';
+    cursor.style.top = cursorY + 'px';
+  }
+
+  function pointerMove(e){
+    let clientX, clientY;
+    if (e.touches && e.touches.length){
+      clientX = e.touches[0].clientX;
+      clientY = e.touches[0].clientY;
+    } else {
+      clientX = e.clientX;
+      clientY = e.clientY;
+    }
+    cursorX = clientX;
+    cursorY = clientY;
+    updateCursor();
+  }
+
+  window.addEventListener('mousemove', pointerMove, {passive:true});
+  window.addEventListener('touchmove', pointerMove, {passive:true});
+  window.addEventListener('touchstart', pointerMove, {passive:true});
+
+  function checkCollision(){
+    if (!nose) return false;
+    const noseW = 80, noseH = 100;
+    const noseCenterX = nose.x + noseW/2;
+    const noseCenterY = nose.y + noseH/2;
+    const dx = noseCenterX - cursorX;
+    const dy = noseCenterY - cursorY;
+    const dist = Math.sqrt(dx*dx + dy*dy);
+    return dist < (noseW/2 + 28); // collision radius
+  }
+
+  function loop(timestamp){
+    if (!running) return;
+
+    elapsed = (Date.now() - startTime) / 1000;
+    timerEl.textContent = elapsed.toFixed(1);
+
+    if (nose){
+      nose.y += fallSpeed * (1/60);
+      nose.el.style.top = nose.y + 'px';
+
+      if (checkCollision()){
+        // cleaned!
+        nose.el.remove();
+        nose = null;
+        increaseSpeed();
+        spawnNose();
+      } else if (nose.y > window.innerHeight){
+        // fell to the ground -> game over
+        gameOver();
+        return;
+      }
+    }
+
+    rafId = requestAnimationFrame(loop);
+  }
+
+  function gameOver(){
+    running = false;
+    if (rafId) cancelAnimationFrame(rafId);
+    if (nose){ nose.el.remove(); nose = null; }
+
+    const finalScore = elapsed;
+    finalScoreEl.textContent = finalScore.toFixed(1);
+
+    if (finalScore > bestScore){
+      bestScore = finalScore;
+      localStorage.setItem(STORAGE_KEY, bestScore.toFixed(2));
+    }
+    bestEl.textContent = bestScore.toFixed(1);
+    bestEndEl.textContent = 'Mejor tiempo: ' + bestScore.toFixed(1) + 's';
+
+    gameoverScreen.classList.remove('hidden');
+  }
+
+  function startGame(){
+    startScreen.classList.add('hidden');
+    gameoverScreen.classList.add('hidden');
+
+    // clear any leftover noses
+    document.querySelectorAll('.nose').forEach(n => n.remove());
+    nose = null;
+
+    resetNoseSpeed();
+    elapsed = 0;
+    timerEl.textContent = '0.0';
+    startTime = Date.now();
+    running = true;
+
+    updateCursor();
+    spawnNose();
+    rafId = requestAnimationFrame(loop);
+  }
+
+  startBtn.addEventListener('click', startGame);
+  retryBtn.addEventListener('click', startGame);
+
+  // initial cursor position centered
+  updateCursor();
+
+  window.addEventListener('resize', () => {
+    updateCursor();
+  });
+
+})();
+</script>
+</body>
+</html>
